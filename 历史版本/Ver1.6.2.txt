@@ -1,0 +1,1019 @@
+#include <Arduino.h>
+#include <WiFi.h>
+#include <WiFiClient.h>
+#include <HTTPUpdate.h>
+#include <WiFiManager.h>
+#include <Preferences.h>
+#include "time.h"
+#include <NTPClient.h>
+#include <WiFiUdp.h>
+
+//巴法云服务器地址默认即可
+#define TCP_SERVER_ADDR "bemfa.com"
+//服务器端口，tcp创客云端口8344
+#define TCP_SERVER_PORT "8344"
+
+//********************需要修改的部分*******************//
+
+String DEFAULT_STASSID = "You_device";    // 默认WIFI名称
+String DEFAULT_STAPSW = "wjzzjlhyxq704";  // 默认WIFI密码
+
+const String SoftVersion = "1.6.2";  // 代码版本
+// 全局变量
+
+///////////////----------设备mac与tpoic对应关系-------/////////////设备表，新设备要添加对应的设备序列
+String UID = "5bdfaefa9b414402b053650c9e0cf882";  //用户私钥，可在控制台获取,修改为自己的UID
+String TOPIC;
+String upUrl;
+String macAddress;
+
+struct DeviceInfo {
+  String macAddress;
+  String TOPIC;
+  String upUrl;
+};
+
+const DeviceInfo deviceTable[] = {
+  //增加设备在此添加mac与topic对应序列
+  { "F0:F5:BD:EA:0F:E8", "Valve001", "http://bin.bemfa.com/b/3BcNWJkZmFlZmE5YjQxNDQwMmIwNTM2NTBjOWUwY2Y4ODI=Valve001.bin" },  //测试用c3
+  { "D8:3B:DA:E6:C3:BC", "Valve001", "http://bin.bemfa.com/b/3BcNWJkZmFlZmE5YjQxNDQwMmIwNTM2NTBjOWUwY2Y4ODI=Valve001.bin" },  //测试用c3
+  { "60:55:F9:79:6C:20", "test001", "http://bin.bemfa.com/b/3BcNWJkZmFlZmE5YjQxNDQwMmIwNTM2NTBjOWUwY2Y4ODI=test001.bin" },  //测试用lua c3
+  { "98:3D:AE:E9:AD:B8", "Valve001", "http://bin.bemfa.com/b/3BcNWJkZmFlZmE5YjQxNDQwMmIwNTM2NTBjOWUwY2Y4ODI=Valve001.bin" },  //测试用s3
+  { "F0:F5:BD:EA:0F:A8", "Valve01001", "http://bin.bemfa.com/b/3BcNWJkZmFlZmE5YjQxNDQwMmIwNTM2NTBjOWUwY2Y4ODI=Valve01001.bin" },
+  { "A0:85:E3:41:C2:D8", "Valve02001", "http://bin.bemfa.com/b/3BcNWJkZmFlZmE5YjQxNDQwMmIwNTM2NTBjOWUwY2Y4ODI=Valve02001.bin" },
+  { "A0:85:E3:42:D2:28", "Valve03001", "http://bin.bemfa.com/b/3BcNWJkZmFlZmE5YjQxNDQwMmIwNTM2NTBjOWUwY2Y4ODI=Valve03001.bin" },
+  { "A0:85:E3:44:8F:58", "Valve04001", "http://bin.bemfa.com/b/3BcNWJkZmFlZmE5YjQxNDQwMmIwNTM2NTBjOWUwY2Y4ODI=Valve04001.bin" },
+  { "A0:85:E3:42:6A:68", "Valve05001", "http://bin.bemfa.com/b/3BcNWJkZmFlZmE5YjQxNDQwMmIwNTM2NTBjOWUwY2Y4ODI=Valve05001.bin" },
+  { "A0:85:E3:43:22:4C", "Valve06001", "http://bin.bemfa.com/b/3BcNWJkZmFlZmE5YjQxNDQwMmIwNTM2NTBjOWUwY2Y4ODI=Valve06001.bin" },
+  { "A0:85:E3:42:6A:EC", "Valve07001", "http://bin.bemfa.com/b/3BcNWJkZmFlZmE5YjQxNDQwMmIwNTM2NTBjOWUwY2Y4ODI=Valve07001.bin" },
+  { "F0:F5:BD:EA:10:18", "Valve08001", "http://bin.bemfa.com/b/3BcNWJkZmFlZmE5YjQxNDQwMmIwNTM2NTBjOWUwY2Y4ODI=Valve08001.bin" },
+  { "A0:85:E3:42:ED:A0", "Valve09001", "http://bin.bemfa.com/b/3BcNWJkZmFlZmE5YjQxNDQwMmIwNTM2NTBjOWUwY2Y4ODI=Valve09001.bin" },
+  { "A0:85:E3:44:92:A8", "Valve10001", "http://bin.bemfa.com/b/3BcNWJkZmFlZmE5YjQxNDQwMmIwNTM2NTBjOWUwY2Y4ODI=Valve10001.bin" },
+  { "A0:85:E3:43:35:AC", "Valve11001", "http://bin.bemfa.com/b/3BcNWJkZmFlZmE5YjQxNDQwMmIwNTM2NTBjOWUwY2Y4ODI=Valve11001.bin" },
+  { "A0:85:E3:44:A4:EC", "Valve12001", "http://bin.bemfa.com/b/3BcNWJkZmFlZmE5YjQxNDQwMmIwNTM2NTBjOWUwY2Y4ODI=Valve12001.bin" },
+  { "A0:85:E3:42:5E:54", "Valve13001", "http://bin.bemfa.com/b/3BcNWJkZmFlZmE5YjQxNDQwMmIwNTM2NTBjOWUwY2Y4ODI=Valve13001.bin" },
+  { "A0:85:E3:42:E9:D0", "Valve14001", "http://bin.bemfa.com/b/3BcNWJkZmFlZmE5YjQxNDQwMmIwNTM2NTBjOWUwY2Y4ODI=Valve14001.bin" },
+  { "A0:85:E3:43:63:E8", "Valve16001", "http://bin.bemfa.com/b/3BcNWJkZmFlZmE5YjQxNDQwMmIwNTM2NTBjOWUwY2Y4ODI=Valve16001.bin" },
+};
+const int numDevices = sizeof(deviceTable) / sizeof(deviceTable[0]);
+
+/////////////////////NTP获取时间/////////////////////////////////////////
+// NTP服务器配置
+const char* ntpServer = "ntp.aliyun.com";  // 阿里云NTP服务器
+const long gmtOffset_sec = 8 * 3600;       // 中国时区 UTC+8
+const int daylightOffset_sec = 0;          // 无夏令时
+
+// 时间检查配置
+const int restartHour = 0;                           // 重启的小时（0 表示0点）在每天0点执行一次重启
+const int restartMinute = 0;                         // 重启的分钟（0 表示整点）
+const int toleranceSeconds = 5;                      // 检查时间的宽容范围（秒）
+const unsigned long maxNoSyncTime = 30 * 60 * 1000;  // 30分钟未同步则重启
+
+// 全局变量
+unsigned long lastSyncTime = 0;     // 上一次成功同步时间
+unsigned long syncInterval = 5000;  // 隔5s更新一次时间
+int lastRestartDay = -1;            // 记录上一次重启的日期
+
+unsigned long lastWiFiCheckMillis = 0;            // 上次成功连接Wi-Fi的时间戳
+const unsigned long wifiTimeout = 1 * 60 * 1000;  // Wi-Fi超时时间为2分钟（毫秒
+// 创建一个UDP客户端来让NTP Client发送和接收包
+WiFiUDP ntpUDP;
+
+// 创建NTP客户端对象
+NTPClient timeClient(ntpUDP, ntpServer, gmtOffset_sec, 30000);  // 更新间隔为30秒
+/////////////////////////////////////////////////////////////////////////////////////
+
+unsigned long currentMillis = 0;
+
+unsigned long buttonPressStart = 0;  // 记录按键按下时的时间戳
+
+bool ValveState = false;  //阀门状态
+const int MotorR_AC = 0;  //AC电机反转
+const int MotorF_AC = 1;  //正转
+
+#define LED_PIN 4          // 定义LED引脚
+const int OPtime = 30000;  // 电机开启关闭延时ms
+
+// 按键相关定义
+#define BUTTON_PIN 10            // 按钮连接的引脚
+#define DEBOUNCE_TIME 50         // 消抖时间（毫秒）
+#define SHORT_PRESS_WINDOW 2000  // 短按时间窗口（2秒）
+#define LONG_PRESS_TIME 4000     // 长按时间（6秒）
+// 全局变量
+static bool buttonPressed = false;          // 按钮当前状态
+static bool lastButtonState = false;        // 上次按钮状态
+static unsigned long lastDebounceTime = 0;  // 消抖时间戳
+static unsigned long pressStartTime = 0;    // 按下时间戳
+static unsigned long lastReleaseTime = 0;   // 最后释放时间戳
+static int pressCount = 0;                  // 按下次数
+
+// 按键事件枚举
+enum ButtonEvent {
+  NONE,          // 没有事件
+  SINGLE_PRESS,  // 单次短按
+  DOUBLE_PRESS,  // 双次短按
+  LONG_PRESS     // 长按
+};
+
+// 电机控制相关全局变量
+bool motorDirection = false;       // true表示顺时针，false表示逆时针
+bool motorRunning = false;         // 电机运行状态
+unsigned long motorStartTime = 0;  // 电机运行开始时间
+
+//**************************************************//
+
+
+//最大字节数
+#define MAX_PACKETSIZE 512
+//设置心跳值30s
+#define KEEPALIVEATIME 10 * 1000
+//设置上传速率2s（1s<=upDataTime<=60s）
+#define upDataTime 2 * 1000
+
+
+// EEPROM存储相关的函数
+void saveWiFiCredentials(const String& ssid, const String& password);
+bool loadWiFiCredentials(String& ssid, String& password);
+
+
+//tcp客户端相关初始化，默认即可
+WiFiClient TCPclient;
+String TcpClient_Buff = "";
+unsigned int TcpClient_BuffIndex = 0;
+unsigned long TcpClient_preTick = 0;
+unsigned long preHeartTick = 0;     //心跳
+unsigned long preTCPStartTick = 0;  //连接
+bool preTCPConnected = false;
+String sendMsg = "";  //向服务器发送信息
+String getMsg = "";   //从服务器收信息
+//////////////////////////////////////////
+
+///LED控制///
+int LEDState = 1;              // 当前LED状态：1=0.5s闪，2=常亮，3=1s闪一次，持续0.2s
+unsigned long prevMillis = 0;  // 上一次时间记录
+bool LEDOn = false;            // 当前LED开关状态
+/////
+
+///////////////////////-----WIFI------///////////////////////////
+WiFiManager wm;                      // 创建WiFiManager对象
+unsigned long previousMillis = 0;    // 保存上一次WiFi重试时间
+bool isWiFiConnected = false;        // WiFi连接状态
+unsigned long startAttemptTime = 0;  // WiFi连接尝试的起始时间
+unsigned long lastReconnectAttempt = 0;
+bool isConnecting = false;                     // 是否正在尝试连接WiFi
+const unsigned long reconnectInterval = 5000;  // 5秒重连间隔
+const char* apName = "";                       //ap名称
+int retryCount = 0;
+const int maxRetries = 5;                         // 最大重试次数
+const unsigned long initialRetryInterval = 1000;  // 初始重试间隔（毫秒）
+const int minRSSIThreshold = -70;                 // 信号强度阈值
+// 用于存储先前有效的WiFi凭证
+String previousSSID;
+String previousPassword;
+//////////////////////////////////////////////////////////////////////
+
+/////////////////////////////////////
+
+//相关函数初始化
+//连接WIFI
+
+//TCP初始化连接
+void startTCPClient();
+void sendtoTCPServer(String p);
+void attemptWiFiConnect();  //wifi重连函数
+void handleReceivedData();  //处理服务器的信息
+
+//控制函数
+void MotorOn_AC();
+void MotorOff_AC();
+void Motorruntime();  //电机动作延时
+void LEDBlink();      //led显示当前状态
+//OTA函数
+void updateBin();
+
+
+// 初始化，相当于main 函数
+void setup() {
+  Serial.begin(115200);
+
+  // 配置NTP时间
+  configTime(gmtOffset_sec, daylightOffset_sec, ntpServer);
+  // 初始化NTP客户端
+  timeClient.begin();
+  // 获取并打印当前时间
+  if (getTime()) {
+    lastSyncTime = millis();
+  }
+
+  // 设置最大发射功率（单位：dBm）
+  esp_wifi_set_max_tx_power(20);  // 设置为20 dBm
+
+  // 获取MAC地址
+  String macStr = WiFi.macAddress();
+  // 查找对应的TOPIC和upUrl
+  bool found = false;
+  for (int i = 0; i < numDevices; i++) {
+    if (deviceTable[i].macAddress.equals(macStr)) {
+      TOPIC = deviceTable[i].TOPIC;
+      upUrl = deviceTable[i].upUrl;
+      Serial.print("Device Info - TOPIC: ");
+      Serial.println(TOPIC);
+      Serial.print("upUrl: ");
+      Serial.println(upUrl);
+      found = true;
+      break;
+    }
+  }
+  if (!found) {
+    Serial.println("No device found with this MAC address.");
+    TOPIC = "";
+    upUrl = "";
+  }
+  ////////////根据本机mac地址设置对应的topic和upUrl
+
+  pinMode(BUTTON_PIN, INPUT_PULLDOWN);  // 按键配置为内部下拉
+  pinMode(MotorR_AC, OUTPUT);
+  digitalWrite(MotorR_AC, LOW);
+  pinMode(MotorF_AC, OUTPUT);
+  digitalWrite(MotorF_AC, LOW);
+  pinMode(LED_PIN, OUTPUT);
+
+  // 禁用WiFiManager自动AP模式
+  wm.setConfigPortalTimeout(240);  // AP模式超时时间设置为60秒
+  wm.setWiFiAutoReconnect(false);  // 禁用自动AP模式
+  startAttemptTime = millis();     // 记录连接开始时间
+
+  // 尝试加载已保存的WiFi凭证
+  String savedSSID, savedPassword;
+  if (loadWiFiCredentials(savedSSID, savedPassword)) {
+    DEFAULT_STASSID = savedSSID;
+    DEFAULT_STAPSW = savedPassword;
+    Serial.println("Loaded saved WiFi credentials.");
+  } else {
+    Serial.println("No saved WiFi credentials found.");
+  }
+  /////////////////////////////ota回滚检测/////////////////////////////////////////
+  if (DEFAULT_STASSID != "" && DEFAULT_STAPSW != "") {
+    WiFi.begin(DEFAULT_STASSID.c_str(), DEFAULT_STAPSW.c_str());
+    startAttemptTime = millis();
+    lastReconnectAttempt = millis();
+    isConnecting = true;
+    Serial.println("Attempting to connect to WiFi...");
+  }
+}
+
+//循环
+void loop() {
+  static unsigned long previousMillis = 0;
+  const long interval = 3000;  // 检测间隔为1秒
+  currentMillis = millis();
+  if (currentMillis - previousMillis >= interval) {
+    previousMillis = currentMillis;
+    if (WiFi.status() == WL_CONNECTED) {
+      checkTCPConnection();
+    } else {
+      Serial.println("WiFi disconnected, attempting to reconnect...");
+      preTCPConnected = false;
+      LEDState = 2;
+    }
+  }
+  getUTPTime();
+  handleReceivedData();    // 处理接收的数据
+  manageWiFiConnection();  // 管理WiFi连接
+  Motorruntime();          // 电机运行逻辑
+  ButtonCheck();           // 按钮检测逻辑
+  LEDBlink();              // LED闪烁逻辑
+  setConfig(getMsg);       //在线调整设置
+}
+///------------------TCP服务器处理相关----------------------------//
+/*
+  *发送数据到TCP服务器
+ */
+void sendtoTCPServer(String p) {
+
+  if (!TCPclient.connected()) {
+    Serial.println("Client is not readly");
+    return;
+  }
+  TCPclient.print(p);
+  Serial.println(p);
+  preHeartTick = millis();  //心跳计时开始，需要每隔60秒发送一次数据
+}
+
+void sendMessageToServer(const String& message) {
+  String upstr = "";                                                            // 存储最终上传的字符串
+  upstr = "cmd=2&uid=" + UID + "&topic=" + TOPIC + "&msg=" + message + "\r\n";  // 拼接上传数据，去掉#
+  sendtoTCPServer(upstr);                                                       // 调用发送函数
+  upstr = "";                                                                   // 清空变量
+}
+
+
+/*
+  *初始化和服务器建立连接
+*/
+void startTCPClient() {
+  if (TCPclient.connect(TCP_SERVER_ADDR, atoi(TCP_SERVER_PORT))) {
+    Serial.print("\nConnected to server:");
+    Serial.printf("%s:%d\r\n", TCP_SERVER_ADDR, atoi(TCP_SERVER_PORT));
+
+    String tcpTemp = "";                                        //初始化字符串
+    tcpTemp = "cmd=1&uid=" + UID + "&topic=" + TOPIC + "\r\n";  //构建订阅指令
+    sendtoTCPServer(tcpTemp);                                   //发送订阅指令
+    tcpTemp = "";                                               //清空
+
+    preTCPConnected = true;
+    TCPclient.setNoDelay(true);
+    LEDState = 3;
+  } else {
+    Serial.print("Failed connected to server:");
+    Serial.println(TCP_SERVER_ADDR);
+    TCPclient.stop();
+    preTCPConnected = false;
+    LEDState = 1;
+  }
+  preTCPStartTick = millis();
+}
+
+/*
+  * 检查与TCP服务器的连接状态并重连
+*/
+void checkTCPConnection() {
+  if (!TCPclient.connected()) {  // 断开重连
+    if (preTCPConnected == true) {
+      preTCPConnected = false;
+      preTCPStartTick = millis();
+      Serial.println();
+      Serial.println("TCP Client disconnected.");
+      TCPclient.stop();
+    } else if (millis() - preTCPStartTick > 1 * 1000)  // 重新连接
+      startTCPClient();
+  } else {
+    if (millis() - preHeartTick >= KEEPALIVEATIME) {  // 保持心跳
+      preHeartTick = millis();
+      Serial.println("--Keep alive:");
+      sendtoTCPServer("cmd=0&msg=keep\r\n");
+    }
+  }
+}
+
+/*
+  * 处理从TCP服务器接收到的数据
+*/
+void handleReceivedData() {
+  if (TCPclient.available()) {  // 收数据
+    char c = TCPclient.read();
+    TcpClient_Buff += c;
+    TcpClient_BuffIndex++;
+    TcpClient_preTick = millis();
+
+    if (TcpClient_BuffIndex >= MAX_PACKETSIZE - 1) {
+      TcpClient_BuffIndex = MAX_PACKETSIZE - 2;
+      TcpClient_preTick = TcpClient_preTick - 200;
+    }
+  }
+
+  if ((TcpClient_Buff.length() >= 1) && (millis() - TcpClient_preTick >= 200)) {  // data ready
+    TCPclient.flush();
+    Serial.print("Rev string: ");
+    TcpClient_Buff.trim();           // 去掉首位空格
+    Serial.println(TcpClient_Buff);  // 打印接收到的消息
+    String getTopic = "";
+    if (TcpClient_Buff.length() > 15) {  // 注意TcpClient_Buff只是个字符串，在上面开头做了初始化 String TcpClient_Buff = "";
+      // 此时会收到推送的指令，指令大概为 cmd=2&uid=xxx&topic=light002&msg=off
+      int topicIndex = TcpClient_Buff.indexOf("&topic=") + 7;     // C语言字符串查找，查找&topic=位置，并移动7位，不懂的可百度C语言字符串查找
+      int msgIndex = TcpClient_Buff.indexOf("&msg=");             // C语言字符串查找，查找&msg=位置
+      getTopic = TcpClient_Buff.substring(topicIndex, msgIndex);  // C语言字符串截取，截取到topic,不懂的可百度C语言字符串截取
+      getMsg = TcpClient_Buff.substring(msgIndex + 5);            // C语言字符串截取，截取到消息
+      Serial.print("topic:------");
+      Serial.println(getTopic);  // 打印截取到的主题值
+      Serial.print("msg:--------");
+      Serial.println(getMsg);  // 打印截取到的消息值
+    }
+    if (getMsg == "on") {  // 如果是消息==打开
+      MotorOn_AC();
+      sendMessageToServer("正在开启阀门");
+      ValveState = true;
+    } else if (getMsg == "off") {  // 如果是消息==关闭
+      MotorOff_AC();
+      sendMessageToServer("正在关闭阀门");
+      sendMessageToServer("on");
+      ValveState = false;
+    } else if (getMsg == "update") {  //OTA命令
+      sendMessageToServer("<<<Updating>>>");
+      updateBin();
+    } else if (getMsg == "Version") {
+      sendMessageToServer(SoftVersion);
+    } else if (getMsg == "State") {
+      if (ValveState) {
+        sendMessageToServer("阀门已打开");
+      } else {
+        sendMessageToServer("阀门已关闭");
+      }
+    } else if (getMsg == "restart") {
+      sendMessageToServer("执行重启");
+      delay(5000);
+      ESP.restart();
+    } else if (getMsg == "Wifi?") {
+      String ssid = WiFi.SSID();
+      IPAddress ip = WiFi.localIP();
+      String ipStr = ip.toString();  // 将IPAddress转换为String
+      String macAddress = WiFi.macAddress();
+      int rssi = WiFi.RSSI();
+      String rssiString = String(rssi);
+      sendMessageToServer("Connected to=" + ssid);
+      sendMessageToServer("RSSI = " + rssiString + "dBm");
+      sendMessageToServer("IP=" + ipStr);
+      sendMessageToServer("MAC=" + macAddress);
+    } else if (getMsg == "RSSI") {
+      RSSIScan();  // 扫描周围wifi强度
+    }
+    setConfig(getMsg);
+    getMsg.clear();  // 清空getMsg
+    TcpClient_Buff = "";
+    TcpClient_BuffIndex = 0;
+  }
+}
+
+/**************************************************************************
+                                 UTP  Time
+***************************************************************************/
+void getUTPTime() {
+  unsigned long UTPcurrentMillis = millis();
+
+  // 每隔1秒尝试同步时间
+  if (UTPcurrentMillis - lastSyncTime >= syncInterval) {
+    if (getTime()) {
+      lastSyncTime = UTPcurrentMillis;  // 成功获取时间，更新时间戳
+    } else {
+      //Serial.println("Failed to sync time. Retrying...");
+    }
+  }
+
+
+  // 检查是否超过30分钟未更新
+  if (UTPcurrentMillis - lastSyncTime >= maxNoSyncTime) {
+    Serial.println("No time update for over 30 minutes. Restarting...///////////////////////////////////////////////");
+    ESP.restart();
+  }
+
+  // 检测每天0点重启条件
+  if (shouldRestartAtScheduledTime()) {
+    Serial.println("Midnight reached. Restarting...");
+    ESP.restart();
+  }
+
+  // 检查是否在12:30到17:30之间，并且wifi断开超过2min
+  checkWiFiStatusDuringActivePeriod();
+}
+
+void checkWiFiStatusDuringActivePeriod() {
+  struct tm* timeinfo;
+  time_t now = timeClient.getEpochTime();
+  timeinfo = localtime(&now);
+
+  int currentHour = timeinfo->tm_hour;
+  int currentMinute = timeinfo->tm_min;
+
+  // 检查是否在12:30到17:00之间
+  if ((currentHour > 12 || (currentHour == 12 && currentMinute >= 01)) &&
+      (currentHour < 17 || (currentHour == 17 && currentMinute < 30))) {
+
+    currentMillis = millis();
+
+    // 检查Wi-Fi连接状态
+    if (WiFi.status() != WL_CONNECTED) {
+      // 如果Wi-Fi断开，检查是否超过了超时时间
+      if (currentMillis - lastWiFiCheckMillis >= wifiTimeout) {
+        // 超过2分钟未连接，重启ESP32
+        Serial.println("Wi-Fi disconnected for over 2 minutes. Restarting...");
+        ESP.restart();  // 重启ESP32
+      }
+    } else {
+      // 如果Wi-Fi已连接，重置定时器
+      lastWiFiCheckMillis = currentMillis;
+    }
+  }
+}
+
+// 获取当前时间
+bool getTime() {
+  // 如果 WiFi 未连接，则无法同步时间
+  if (WiFi.status() != WL_CONNECTED) {
+    //Serial.println("WiFi not connected.");
+    return false;
+  }
+
+  // 尝试获取本地时间
+  timeClient.update();
+  if (!timeClient.isTimeSet()) {
+    Serial.println("NTP server not reachable.");
+    return false;
+  }
+
+  // 打印时间，表明同步成功
+  Serial.println(timeClient.getFormattedTime());
+  return true;
+}
+
+// 检测是否应该在指定时间重启
+bool shouldRestartAtScheduledTime() {
+  struct tm* timeinfo;
+
+  // 获取当前本地时间
+  time_t now = timeClient.getEpochTime();
+  timeinfo = localtime(&now);
+
+  // 检查当前日期和时间
+  if (timeinfo->tm_hour == restartHour && timeinfo->tm_min == restartMinute && timeinfo->tm_sec <= toleranceSeconds && timeinfo->tm_mday != lastRestartDay) {
+    lastRestartDay = timeinfo->tm_mday;  // 更新最后一次重启日期
+    return true;                         // 满足条件，执行重启
+  }
+
+  return false;
+}
+
+/**************************************************************************
+                                 WIFI
+***************************************************************************/
+
+void Wifi_Enter_APMode() {
+  Serial.println("Entering AP mode for configuration...");
+
+  // 断开当前WiFi连接
+  WiFi.disconnect();
+  delay(100);
+
+  // 清除已保存的WiFi配置
+  wm.resetSettings();
+
+  // 根据MAC地址生成AP名称
+  String macAddress = WiFi.macAddress();
+  String apNameStr = "ESP32_Valve_AP_" + macAddress.substring(macAddress.length() - 8);  // 使用MAC地址后8位
+  apName = apNameStr.c_str();                                                            // 将String转换为const char*
+
+  // 启动WiFiManager配置界面
+  boolean res;
+  res = wm.startConfigPortal(apName);
+
+  if (!res) {
+    Serial.println("Failed to connect and hit timeout");
+    delay(3000);
+    // 重启设备
+    ESP.restart();
+  } else {
+    Serial.println("Connected to new WiFi network");
+    // 保存新的WiFi配置
+    WiFi.softAPdisconnect(true);
+    WiFi.disconnect();
+    delay(100);
+    // **使用用户配置的SSID和密码**
+    DEFAULT_STASSID = wm.getWiFiSSID();
+    DEFAULT_STAPSW = wm.getWiFiPass();
+    saveWiFiCredentials(DEFAULT_STASSID, DEFAULT_STAPSW);
+    WiFi.begin(DEFAULT_STASSID.c_str(), DEFAULT_STAPSW.c_str());
+    startAttemptTime = millis();
+    lastReconnectAttempt = millis();
+    isConnecting = true;
+    Serial.println("Attempting to connect to new WiFi...");
+    LEDState = 2;  // 设置LED状态为常亮
+  }
+}
+
+void manageWiFiConnection() {
+  static bool startSTAFlag = false;
+  static bool taskStarted = false;
+  static uint32_t lastWiFiCheckTick = 0;
+
+  if (!startSTAFlag && WiFi.getMode() != WIFI_AP) {
+    startSTAFlag = true;
+    WiFi.disconnect();
+    WiFi.mode(WIFI_STA);
+    Serial.printf("Heap size:%d\r\n", ESP.getFreeHeap());
+  }
+
+  if (isConnecting) {
+    if (WiFi.status() == WL_CONNECTED) {
+      isWiFiConnected = true;
+      isConnecting = false;  // 停止连接尝试
+      Serial.println("\nConnected to WiFi.");
+      Serial.print("IP Address: ");
+      Serial.println(WiFi.localIP());
+      LEDState = 3;                                    // 设置LED状态
+      taskStarted = false;                             // 确保任务未启动
+    } else if (millis() - startAttemptTime >= 5000) {  // 超时
+      isConnecting = false;                            // 停止连接尝试
+      Serial.println("\nFailed to connect to WiFi. Proceeding without connection...");
+      LEDState = 2;  // 设置LED状态为常亮
+    }
+  }
+
+  if (!isWiFiConnected && !isConnecting) {
+    if (millis() - lastReconnectAttempt >= reconnectInterval) {
+      WiFi.disconnect();
+      WiFi.begin();
+      startAttemptTime = millis();
+      lastReconnectAttempt = millis();
+      isConnecting = true;
+      Serial.println("Attempting to connect to WiFi...");
+      LEDState = 2;  // 设置LED状态为常亮
+    }
+  }
+
+  if (WiFi.status() == WL_CONNECTED && !taskStarted) {
+    taskStarted = true;
+    Serial.print("\r\nGet IP Address: ");
+    Serial.println(WiFi.localIP());
+    startTCPClient();
+  }
+}
+
+void attemptConnect(String ssid, String password) {
+  if (isConnecting) return;  // 防止重复调用
+
+  Serial.print("Attempting to connect to ");
+  Serial.print(ssid);
+  Serial.println("...");
+
+  WiFi.disconnect();
+  delay(100);
+  WiFi.begin(ssid, password);
+  startAttemptTime = millis();
+  lastReconnectAttempt = millis();
+  isConnecting = true;
+}
+
+void saveWiFiCredentials(const String& ssid, const String& password) {
+  Preferences preferences;
+  preferences.begin("wifi", false);
+  preferences.putString("ssid", ssid);
+  preferences.putString("password", password);
+  preferences.end();
+}
+
+bool loadWiFiCredentials(String& ssid, String& password) {
+  Preferences preferences;
+  preferences.begin("wifi", true);
+  ssid = preferences.getString("ssid", "");
+  password = preferences.getString("password", "");
+  preferences.end();
+  return !ssid.isEmpty() && !password.isEmpty();
+}
+
+void setConfig(const String& getMsg) {
+  // 创建一个可变的副本
+  String msg = getMsg;
+
+  // 移除双引号
+  msg.replace("\"", "");
+
+  // 分割字符串
+  int index1 = msg.indexOf(' ');
+
+  if (index1 != -1) {
+    String command = msg.substring(0, index1);
+
+    if (command == "SET") {
+      int index2 = msg.indexOf(' ', index1 + 1);
+      int index3 = msg.indexOf(' ', index2 + 1);
+
+      if (index2 != -1 && index3 != -1) {
+        String configType = msg.substring(index1 + 1, index2);
+        String ssid = msg.substring(index2 + 1, index3);
+        String password = msg.substring(index3 + 1);
+
+        if (configType == "WIFI") {
+          Serial.print("Setting WiFi SSID: ");
+          Serial.println(ssid);
+          Serial.print("Setting WiFi Password: ");
+          Serial.println(password);
+
+          // 保存当前有效的WiFi凭证作为回退选项
+          saveCurrentWiFiAsFallback();
+
+          // 保存新的WiFi凭证
+          saveWiFiCredentials(ssid, password);
+
+          // 更新默认的WiFi信息
+          DEFAULT_STASSID = ssid.c_str();
+          DEFAULT_STAPSW = password.c_str();
+
+          // 尝试连接新的WiFi
+          attemptConnectWithTimeout(ssid, password, 120000);  // 设置超时时间为120秒
+        } else {
+          //Serial.println("Invalid command format.");
+        }
+      } else {
+        //Serial.println("Invalid command format.");
+      }
+    } else {
+      // 命令不是SET，直接略过
+      //Serial.println("Command ignored as it does not start with SET.");
+    }
+  } else {
+    //Serial.println("Invalid command format.");
+  }
+}
+
+void saveCurrentWiFiAsFallback() {
+  // 保存当前有效的WiFi凭证，以便在新连接失败时回退
+  previousSSID = DEFAULT_STASSID;
+  previousPassword = DEFAULT_STAPSW;
+}
+
+void attemptConnectWithTimeout(String ssid, String password, unsigned long timeout) {
+  unsigned long startTime = millis();
+
+  WiFi.disconnect();
+  delay(100);
+  WiFi.begin(ssid, password);
+  startAttemptTime = millis();
+  lastReconnectAttempt = millis();
+  isConnecting = true;
+
+  while (isConnecting && millis() - startTime < timeout) {
+    if (WiFi.status() == WL_CONNECTED) {
+      isConnecting = false;
+      Serial.println("Connected to new WiFi successfully.");
+      LEDState = 3;  // 设置LED状态为常亮
+      return;
+    }
+    delay(500);  // 等待一段时间再检查连接状态
+  }
+
+  // 如果到达这里，则表示超时未连接成功
+  if (isConnecting) {
+    Serial.println("Failed to connect within the given time. Reverting to previous WiFi...");
+    isConnecting = false;
+    WiFi.disconnect();
+    delay(100);
+    WiFi.begin(previousSSID, previousPassword);  // 回退到之前的WiFi
+    startAttemptTime = millis();
+    lastReconnectAttempt = millis();
+    isConnecting = true;
+    Serial.println("Attempting to reconnect to previous WiFi...");
+  }
+}
+
+
+void RSSIScan() {
+  int n = WiFi.scanNetworks();
+
+  if (n == 0) {
+    Serial.println("没有找到任何网络");
+  } else {
+    Serial.print("发现 ");
+    Serial.print(n);
+    Serial.println(" 个网络");
+
+    for (int i = 0; i < n; ++i) {
+      // 获取SSID和信号强度
+      String ssid = WiFi.SSID(i);
+      int rssi = WiFi.RSSI(i);
+
+      // 拼接信息
+      String message = "SSID: " + ssid + ", RSSI: " + String(rssi) + " dBm";
+
+      // 发送信息到服务器
+      sendMessageToServer(message);
+
+      // 延迟100毫秒
+      delay(100);
+    }
+  }
+
+  Serial.println("");
+}
+
+
+void checkConnection() {
+  if (!isConnecting && WiFi.status() != WL_CONNECTED) {
+    Serial.println("WiFi connection lost. Attempting to reconnect...");
+    attemptConnect(DEFAULT_STASSID, DEFAULT_STAPSW);
+  }
+
+  if (isConnecting) {
+    if (millis() - lastReconnectAttempt > calculateRetryInterval(retryCount)) {
+      if (WiFi.status() != WL_CONNECTED) {
+        if (retryCount >= maxRetries) {
+          Serial.println("Max retries reached. Stopping reconnection attempts.");
+          isConnecting = false;
+          retryCount = 0;  // 重置重试计数器
+        } else {
+          Serial.print("Failed to connect to ");
+          Serial.print(DEFAULT_STASSID);
+          Serial.println(". Retrying...");
+          WiFi.begin(DEFAULT_STASSID, DEFAULT_STAPSW);
+          lastReconnectAttempt = millis();
+          retryCount++;
+        }
+      } else {
+        Serial.print("Connected to ");
+        Serial.println(DEFAULT_STASSID);
+        Serial.print("IP address: ");
+        Serial.println(WiFi.localIP());
+        isConnecting = false;
+        retryCount = 0;  // 重置重试计数器
+      }
+    }
+  }
+}
+
+unsigned long calculateRetryInterval(int count) {
+  // 指数退避算法：初始间隔为1秒，每次翻倍
+  unsigned long interval = initialRetryInterval * (1 << count);
+
+  // 扫描附近的WiFi网络以获取信号强度
+  int n = WiFi.scanNetworks();
+  if (n > 0) {
+    for (int i = 0; i < n; ++i) {
+      String ssid = WiFi.SSID(i);
+      int rssi = WiFi.RSSI(i);
+
+      if (ssid == DEFAULT_STASSID) {
+        if (rssi < minRSSIThreshold) {
+          // 如果信号强度低于阈值，增加等待时间
+          interval *= 2;
+          Serial.print("Low signal strength detected: ");
+          Serial.print(rssi);
+          Serial.println(" dBm. Increasing retry interval.");
+        }
+        break;
+      }
+    }
+  }
+
+  return interval;
+}
+
+
+
+////////////////////////AC版控制////////////////////////////////////////////////////
+//
+// 电机开关
+void MotorOn_AC() {
+  // 启动电机并记录启动时间
+  digitalWrite(MotorF_AC, HIGH);
+  digitalWrite(MotorR_AC, LOW);
+  //sendMessageToServer("<<<GetMsg_On>>>");
+  motorStartTime = millis();  // 记录当前时间
+  motorRunning = true;        // 标记电机正在运行
+}
+
+void MotorOff_AC() {
+  // 启动电机并记录启动时间
+  digitalWrite(MotorR_AC, HIGH);
+  digitalWrite(MotorF_AC, LOW);
+  //sendMessageToServer("<<<GetMsg_Off>>>");
+  motorStartTime = millis();  // 记录当前时间
+  motorRunning = true;        // 标记电机正在运行
+}
+
+//开启时间监测
+void Motorruntime() {
+  // 检查电机运行时间，并非阻塞关闭
+  if (motorRunning && millis() - motorStartTime >= OPtime) {
+    digitalWrite(MotorF_AC, LOW);  // 正向关闭
+    digitalWrite(MotorR_AC, LOW);  // 反向关闭
+    Serial.println("电机关闭");
+    if (ValveState == true){
+    sendMessageToServer("阀门已开启");
+    sendMessageToServer("on");
+    }else{
+    sendMessageToServer("阀门已关闭");
+    }
+    motorRunning = false;
+  }
+}
+
+//LED闪灯
+void LEDBlink() {
+  currentMillis = millis();  // 获取当前时间
+
+  switch (LEDState) {
+    case 1:  // 0.5s亮，0.5s灭
+      if (currentMillis - prevMillis >= 500) {
+        prevMillis = currentMillis;
+        LEDOn = !LEDOn;  // 切换LED状态
+        digitalWrite(LED_PIN, LEDOn ? HIGH : LOW);
+      }
+      break;
+
+    case 2:  // 常亮
+      digitalWrite(LED_PIN, HIGH);
+      break;
+
+    case 3:         // 1s周期闪一次，持续0.2s
+      if (LEDOn) {  // LED亮起状态
+        if (currentMillis - prevMillis >= 200) {
+          prevMillis = currentMillis;
+          LEDOn = false;  // 灭灯
+          digitalWrite(LED_PIN, LOW);
+        }
+      } else {  // LED熄灭状态
+        if (currentMillis - prevMillis >= 800) {
+          prevMillis = currentMillis;
+          LEDOn = true;  // 亮灯
+          digitalWrite(LED_PIN, HIGH);
+        }
+      }
+      break;
+
+    default:  // 默认灭灯
+      digitalWrite(LED_PIN, LOW);
+      LEDOn = false;
+      break;
+  }
+}
+/**
+ * 固件升级函数
+ * 在需要升级的地方，加上这个函数即可，例如setup中加的updateBin(); 
+ * 原理：通过http请求获取远程固件，实现升级
+ */
+
+void updateBin() {
+  Serial.println("start update");
+  LEDState = 2;
+  WiFiClient UpdateClient;
+  t_httpUpdate_return ret = httpUpdate.update(UpdateClient, upUrl);
+  switch (ret) {
+    case HTTP_UPDATE_FAILED:  //当升级失败
+      Serial.println("[update] Update failed.");
+      sendMessageToServer("[update] Update failed.");
+      break;
+    case HTTP_UPDATE_NO_UPDATES:  //当无升级
+      Serial.println("[update] Update no Update.");
+      sendMessageToServer("[update] Update no Update.");
+      break;
+    case HTTP_UPDATE_OK:  //当升级成功
+      Serial.println("[update] Update ok.");
+      sendMessageToServer("[update] Update ok.");
+      break;
+  }
+}
+
+
+//按键处理//
+void ButtonCheck() {
+  // 调用按键处理函数
+  ButtonEvent event = ButtonPress();
+
+  // 根据按键事件执行对应逻辑
+  if (event == SINGLE_PRESS) {  //长按超过8s进入ap模式配网
+    Serial.println("Single press detected. Calling MotorOn_AC()");
+    MotorOn_AC();
+  } else if (event == DOUBLE_PRESS) {
+    Serial.println("Double press detected. Calling MotorOn_AC()");
+    MotorOff_AC();
+  } else if (event == LONG_PRESS) {
+    Serial.println("Long press detected. Switching WiFi network.");
+    Wifi_Enter_APMode();
+  }
+}
+
+ButtonEvent ButtonPress() {
+  unsigned long currentTime = millis();
+  bool currentButtonState = digitalRead(BUTTON_PIN);
+  ButtonEvent event = NONE;
+
+  // 消抖逻辑
+  if (currentButtonState != lastButtonState) {
+    lastDebounceTime = currentTime;
+  }
+
+  if ((currentTime - lastDebounceTime) > DEBOUNCE_TIME) {
+    // 检测按下事件
+    if (currentButtonState && !buttonPressed) {
+      buttonPressed = true;
+      pressStartTime = currentTime;  // 记录按下时间
+      pressCount++;
+    }
+
+    // 检测释放事件
+    if (!currentButtonState && buttonPressed) {
+      buttonPressed = false;
+      lastReleaseTime = currentTime;  // 记录释放时间
+    }
+  }
+
+  // 长按检测
+  if (buttonPressed && (currentTime - pressStartTime >= LONG_PRESS_TIME)) {
+    event = LONG_PRESS;
+    buttonPressed = false;  // 重置状态
+    pressCount = 0;         // 长按事件清除计数
+    lastReleaseTime = 0;    // 清空释放时间
+  }
+
+  // 短按和双次按下检测
+  if (!buttonPressed && pressCount > 0) {
+    if ((currentTime - lastReleaseTime > SHORT_PRESS_WINDOW) && pressCount == 1) {
+      event = SINGLE_PRESS;
+      pressCount = 0;  // 清除计数
+    } else if ((currentTime - lastReleaseTime > SHORT_PRESS_WINDOW) && pressCount == 2) {
+      event = DOUBLE_PRESS;
+      pressCount = 0;  // 清除计数
+    }
+  }
+
+  lastButtonState = currentButtonState;  // 更新按钮状态
+  return event;
+}
